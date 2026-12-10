@@ -109,4 +109,4 @@ npm test            # offline tests against stand-in CLIs; no credentials or net
 
 ## License
 
-MIT, as declared in [package.json](./package.json).
+[MIT](LICENSE). The Python client carries the same license in [py-code-wrapper/LICENSE](./py-code-wrapper/LICENSE).
