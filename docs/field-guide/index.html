@@ -1,0 +1,954 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="code-wrapper field guide: a Node.js module that runs Claude Code, the Copilot CLI, the Gemini CLI or Cursor's agent and turns their output into one typed event stream with session management.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="code-wrapper Field Guide">
+<meta property="og:description" content="One typed event stream from four coding-agent CLIs: process launch, event normalization and session management for apps that run AI coding agents.">
+<meta property="og:url" content="https://tinkermonkey.github.io/code-wrapper/">
+<meta property="og:image" content="https://tinkermonkey.github.io/code-wrapper/social-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="code-wrapper: one typed event stream from four coding-agent CLIs">
+<meta name="twitter:card" content="summary_large_image">
+<title>code-wrapper Field Guide</title>
+<!-- Heimdall (@tinkermonkey/heimdall-ui): fonts and design tokens. The Pages workflow copies
+     them from the package into heimdall/; see .github/workflows/field-guide-pages.yml. -->
+<link rel="stylesheet" href="heimdall/fonts/fonts.css">
+<link rel="stylesheet" href="heimdall/base.css">
+<style>
+/* Layout: Heimdall two-surface shell. Dark slate shell (sidebar, topbar, statusbar) in every theme;
+   the canvas is light by default and dark navy in dark mode, notched 8px into the shell at top-left. */
+/* Colors come from Heimdall's tokens (heimdall/base.css): bare RGB triplets, read as rgb(var(--x)).
+   Heimdall switches the canvas to dark under body.dark-canvas, which the script at the top of the body
+   sets from prefers-color-scheme (or the host's data-theme). The aliases below are declared on body so
+   they follow that class. */
+body {
+  --amber: rgb(var(--accent-primary));
+  --amber-deep: rgb(var(--accent-primary-deep));
+  --accent-ink: rgb(var(--accent-primary-deep));
+  --accent-tint: rgb(var(--accent-primary) / 0.10);
+  --accent-line: rgb(var(--accent-primary-deep) / 0.35);
+  --ok: rgb(var(--status-ok-fg));
+  --ok-tint: rgb(var(--status-emerald) / 0.10);
+  --warn: rgb(var(--semantic-amber-fg));
+  --warn-tint: rgb(var(--status-amber) / 0.08);
+  --warn-line: rgb(var(--status-amber) / 0.35);
+  --err: rgb(var(--semantic-rose-fg));
+  --d-indigo: rgb(var(--graph-layer-2));
+  --d-emerald: rgb(var(--graph-layer-1));
+  --d-cyan: rgb(var(--graph-layer-3));
+  --d-violet: rgb(var(--graph-layer-5));
+  --d-amber: rgb(var(--accent-primary-deep));
+  --d-rose: rgb(var(--graph-layer-4));
+  --d-slate: rgb(var(--graph-layer-12));
+  --graph-edge: rgb(var(--graph-edge-marker));
+}
+body.dark-canvas {
+  --accent-ink: rgb(var(--accent-primary));
+  --accent-line: rgb(var(--accent-primary) / 0.35);
+  --d-amber: rgb(var(--accent-primary));
+  --graph-edge: rgb(var(--canvas-fg-4));
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: rgb(var(--shell-bg)); }
+body { margin: 0; }
+body {
+  background: rgb(var(--shell-bg));
+  color: rgb(var(--canvas-fg-1));
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: rgb(var(--accent-primary) / 0.25); }
+a { color: inherit; }
+:focus-visible { outline: none; box-shadow: 0 0 0 3px rgb(var(--accent-primary) / 0.35); border-radius: 4px; }
+code, .mono { font-family: var(--font-mono); }
+
+/* ---------- shell ---------- */
+.app {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: rgb(var(--shell-bg-2));
+  border-right: 1px solid rgb(var(--shell-border));
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 12px 16px max(12px, env(safe-area-inset-left, 0px));
+  color: rgb(var(--shell-fg-2));
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 0; text-decoration: none; }
+.brand-mark { width: 30px; height: 30px; flex: none; display: block; }
+.brand-name { color: rgb(var(--shell-fg-1)); font-weight: 600; font-size: 14px; letter-spacing: -0.01em; }
+.brand-sub { font: 500 10px/1.2 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: rgb(var(--shell-fg-3)); }
+.nav { display: flex; flex-direction: column; gap: 16px; }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-label {
+  font: 500 10px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase;
+  color: rgb(var(--shell-fg-3)); padding: 0 10px 6px;
+}
+.nav a {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 10px; border-radius: 6px;
+  color: rgb(var(--shell-fg-2)); text-decoration: none; font-weight: 500; font-size: 13.5px;
+  transition: background 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+.nav a:hover { background: rgb(var(--shell-surface)); color: rgb(var(--shell-fg-1)); }
+.nav a[aria-current="page"] { background: rgb(var(--shell-surface)); color: rgb(var(--shell-fg-1)); }
+.nav a[aria-current="page"]::before {
+  content: ""; position: absolute; left: -12px; top: 6px; bottom: 6px; width: 2px; background: var(--amber); border-radius: 0 2px 2px 0;
+}
+.nav a svg { flex: none; color: rgb(var(--shell-fg-3)); }
+.nav a[aria-current="page"] svg { color: var(--amber); }
+.nav .count { margin-left: auto; font: 500 10.5px/1 var(--font-mono); color: rgb(var(--shell-fg-3)); }
+.sidebar-foot {
+  margin-top: auto; padding: 10px; border: 1px solid rgb(var(--shell-border)); border-radius: 8px;
+  font-size: 12px; color: rgb(var(--shell-fg-3)); line-height: 1.5;
+}
+.sidebar-foot strong { color: rgb(var(--shell-fg-2)); font-weight: 500; }
+.sidebar-foot a { color: rgb(var(--shell-fg-2)); text-decoration: underline; text-underline-offset: 2px; }
+
+.main { display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  min-height: 48px;
+  padding: 8px max(20px, env(safe-area-inset-right, 0px)) 8px 20px;
+  background: rgb(var(--shell-bg-2));
+  border-bottom: 1px solid rgb(var(--shell-border));
+  color: rgb(var(--shell-fg-2));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: rgb(var(--shell-bg-2)); }
+.crumbs { font: 500 12px/1 var(--font-mono); color: rgb(var(--shell-fg-3)); display: flex; gap: 8px; align-items: center; min-width: 0; }
+.crumbs b { color: rgb(var(--shell-fg-1)); font-weight: 500; }
+.topbar-chips { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.env-pill {
+  font: 500 11px/1 var(--font-mono); padding: 5px 9px; border-radius: 999px;
+  border: 1px solid rgb(var(--accent-primary) / 0.28); background: rgb(var(--accent-primary) / 0.10); color: var(--amber);
+}
+.shell-chip {
+  font: 500 11px/1 var(--font-mono); padding: 5px 8px; border-radius: 4px;
+  border: 1px solid rgb(var(--shell-border-2)); color: rgb(var(--shell-fg-2));
+}
+.canvas {
+  flex: 1;
+  background: rgb(var(--canvas-bg));
+  border-top-left-radius: 8px;
+  margin-top: 6px;
+  min-width: 0;
+}
+.canvas-inner {
+  max-width: 1120px;
+  padding-block: 26px 40px;
+  padding-left: 28px;
+  padding-right: max(28px, env(safe-area-inset-right, 0px));
+}
+.statusbar {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
+  padding: 7px max(20px, env(safe-area-inset-right, 0px)) 7px 20px;
+  background: rgb(var(--shell-bg-2)); border-top: 1px solid rgb(var(--shell-border));
+  font: 500 11px/1.3 var(--font-mono); color: rgb(var(--shell-fg-3));
+}
+.statusbar .live { display: inline-flex; align-items: center; gap: 7px; color: rgb(var(--shell-fg-2)); }
+.dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--status-emerald)); display: inline-block; }
+.dot::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgb(var(--status-emerald));
+  animation: pulse 1.6s ease-out infinite;
+}
+@keyframes pulse { from { transform: scale(0.6); opacity: 0.5; } to { transform: scale(2.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dot::after { animation: none; } * { transition: none !important; } }
+
+/* ---------- page typography ---------- */
+.page { display: flex; flex-direction: column; gap: 28px; }
+.page-head { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.eyebrow {
+  font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: rgb(var(--canvas-fg-3));
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+}
+.eyebrow .tag { color: var(--accent-ink); }
+h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -0.022em; text-wrap: balance; }
+.hero h1 { font-size: 34px; letter-spacing: -0.028em; }
+.lede { margin: 0; color: rgb(var(--canvas-fg-2)); font-size: 15.5px; line-height: 1.6; max-width: 68ch; }
+h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
+h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+p { margin: 0; }
+.muted { color: rgb(var(--canvas-fg-2)); }
+.small { font-size: 12.5px; }
+.section { display: flex; flex-direction: column; gap: 12px; }
+.section-head { display: flex; flex-direction: column; gap: 4px; }
+.section-head p { color: rgb(var(--canvas-fg-2)); max-width: 72ch; }
+
+/* ---------- primitives ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 500 11.5px/1 var(--font-mono); padding: 4px 7px; border-radius: 4px;
+  border: 1px solid rgb(var(--canvas-border-strong)); background: rgb(var(--canvas-bg-2)); color: rgb(var(--canvas-fg-2));
+  white-space: nowrap;
+}
+.chip.accent { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent-ink); }
+.chip.ok { border-color: rgb(var(--status-emerald) / 0.3); background: var(--ok-tint); color: var(--ok); }
+.chip.warn { border-color: var(--warn-line); background: var(--warn-tint); color: var(--warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+code.inline {
+  font-size: 12.5px; padding: 1px 5px; border-radius: 4px;
+  background: rgb(var(--canvas-bg-2)); border: 1px solid rgb(var(--canvas-border)); color: rgb(var(--canvas-fg-1));
+  overflow-wrap: anywhere;
+}
+.panel {
+  border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; background: rgb(var(--canvas-card));
+  min-width: 0;
+}
+.panel-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 11px 16px; border-bottom: 1px solid rgb(var(--canvas-border));
+  background: rgb(var(--canvas-bg-2)); border-radius: 8px 8px 0 0;
+}
+.panel-head .eyebrow { color: rgb(var(--canvas-fg-2)); }
+.panel-head .right { margin-left: auto; }
+.panel-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+
+/* stat tiles: 2px colored left bar keyed to the metric */
+.stat {
+  position: relative; padding: 14px 16px 14px 18px; border: 1px solid rgb(var(--canvas-border)); border-radius: 8px;
+  background: rgb(var(--canvas-card)); display: flex; flex-direction: column; gap: 6px; overflow: hidden;
+}
+.stat::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--bar, var(--amber)); }
+.stat .num { font: 700 28px/1 var(--font-mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stat .label { font: 500 10.5px/1.2 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: rgb(var(--canvas-fg-3)); }
+.stat .note { font-size: 12.5px; color: rgb(var(--canvas-fg-2)); }
+
+/* the one-door diagram */
+.door {
+  display: grid; grid-template-columns: 1.1fr 0.9fr 1fr 1.1fr; gap: 0; align-items: stretch;
+  border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; background: rgb(var(--canvas-bg-2)); overflow: hidden;
+}
+.door-col { padding: 14px; display: flex; flex-direction: column; gap: 8px; position: relative; min-width: 0; }
+.door-col + .door-col { border-left: 1px dashed rgb(var(--canvas-border-strong)); }
+.door-col + .door-col::before {
+  content: ""; position: absolute; left: -6px; top: 50%; width: 10px; height: 10px; margin-top: -5px;
+  border-top: 1px solid rgb(var(--canvas-fg-3)); border-right: 1px solid rgb(var(--canvas-fg-3));
+  transform: rotate(45deg); background: rgb(var(--canvas-bg-2));
+}
+.door-col .eyebrow { margin-bottom: 2px; }
+.door-col .eyebrow b { color: rgb(var(--canvas-fg-1)); font-weight: 600; }
+.node {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 6px; border: 1px solid rgb(var(--canvas-border-strong));
+  background: rgb(var(--canvas-card)); text-decoration: none; font-size: 13px; font-weight: 500;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.node:hover { border-color: var(--accent-line); }
+.node .sw { width: 3px; align-self: stretch; border-radius: 2px; background: var(--c, var(--d-slate)); flex: none; }
+.node small { display: block; font-weight: 400; color: rgb(var(--canvas-fg-3)); font-size: 11.5px; }
+.node.focus { border-color: var(--accent-line); background: var(--accent-tint); }
+
+/* stage ladder */
+.ladder { display: flex; flex-direction: column; border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; overflow: hidden; background: rgb(var(--canvas-card)); }
+.rung {
+  display: grid; grid-template-columns: 56px minmax(0, 1.25fr) minmax(0, 1fr); gap: 0;
+  border-top: 1px solid rgb(var(--canvas-border));
+}
+.rung:first-child { border-top: 0; }
+.rung > div { padding: 14px 16px; min-width: 0; }
+.rung .n {
+  font: 600 13px/1 var(--font-mono); color: rgb(var(--canvas-fg-3)); background: rgb(var(--canvas-bg-2));
+  border-right: 1px solid rgb(var(--canvas-border)); display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 16px;
+}
+.rung .n span { font-size: 9.5px; letter-spacing: 0.1em; }
+.rung .do { display: flex; flex-direction: column; gap: 6px; }
+.rung .get { border-left: 1px dashed rgb(var(--canvas-border)); display: flex; flex-direction: column; gap: 6px; }
+.rung .get .eyebrow { color: var(--ok); }
+.rung .do .eyebrow { color: rgb(var(--canvas-fg-3)); }
+.rung.value .n { color: var(--accent-ink); }
+
+/* flow strip (pipeline card) */
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 0; row-gap: 10px; }
+.flow .step {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 8px 11px; border: 1px solid rgb(var(--canvas-border-strong)); border-radius: 6px; background: rgb(var(--canvas-card));
+  font-size: 12.5px; font-weight: 500; max-width: 200px;
+}
+.flow .step small { font: 400 11px/1.35 var(--font-mono); color: rgb(var(--canvas-fg-3)); }
+.flow .step.hl { border-color: var(--accent-line); background: var(--accent-tint); }
+.flow .link { width: 26px; height: 1px; background: rgb(var(--canvas-fg-3)); position: relative; flex: none; }
+.flow .link::after {
+  content: ""; position: absolute; right: 0; top: -3px; width: 6px; height: 6px;
+  border-top: 1px solid rgb(var(--canvas-fg-3)); border-right: 1px solid rgb(var(--canvas-fg-3)); transform: rotate(45deg);
+}
+
+/* workflows: UX steps vs agent tool calls */
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px dashed rgb(var(--canvas-border)); }
+.steps li:first-child { border-top: 0; padding-top: 0; }
+.steps .k {
+  width: 22px; height: 22px; border-radius: 4px; border: 1px solid rgb(var(--canvas-border-strong)); background: rgb(var(--canvas-bg-2));
+  font: 600 11px/20px var(--font-mono); text-align: center; color: rgb(var(--canvas-fg-2));
+}
+.steps .where { display: block; font: 500 11.5px/1.4 var(--font-mono); color: var(--accent-ink); margin-bottom: 2px; overflow-wrap: anywhere; }
+.term {
+  background: rgb(var(--shell-bg)); color: rgb(var(--shell-fg-2)); border: 1px solid rgb(var(--shell-border-2)); border-radius: 8px;
+  font: 400 12.5px/1.65 var(--font-mono); overflow-x: auto; min-width: 0;
+}
+.term-head {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid rgb(var(--shell-border));
+  font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: rgb(var(--shell-fg-3));
+}
+.term-head .right { margin-left: auto; letter-spacing: 0; text-transform: none; }
+.term pre { margin: 0; padding: 12px 14px; white-space: pre; }
+.term .t { color: rgb(var(--accent-primary)); }
+.term .c { color: rgb(var(--shell-fg-3)); }
+.term .a { color: rgb(var(--shell-fg-1)); }
+.term .s { color: rgb(var(--status-emerald)); }
+.copy {
+  font: 500 11px/1 var(--font-mono); color: rgb(var(--shell-fg-2)); background: transparent; border: 1px solid rgb(var(--shell-border-2));
+  border-radius: 4px; padding: 5px 8px; cursor: pointer;
+}
+.copy:hover { color: rgb(var(--shell-fg-1)); border-color: rgb(var(--shell-fg-3)); }
+
+/* use cases */
+.case { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; background: rgb(var(--canvas-card)); }
+.case .who { font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: rgb(var(--canvas-fg-3)); }
+.case p { color: rgb(var(--canvas-fg-2)); font-size: 13.5px; }
+
+/* area cards on vision */
+.area {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; text-decoration: none;
+  border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; background: rgb(var(--canvas-card));
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.area:hover { border-color: var(--accent-line); background: rgb(var(--canvas-bg-2)); }
+.area-top { display: flex; align-items: center; gap: 9px; }
+.area-ic { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; border: 1px solid rgb(var(--canvas-border-strong)); color: var(--c); flex: none; }
+.area h3 { font-size: 14px; }
+.area p { color: rgb(var(--canvas-fg-2)); font-size: 13px; }
+.area .route { margin-top: auto; font: 500 11.5px/1 var(--font-mono); color: rgb(var(--canvas-fg-3)); }
+
+/* values */
+.value { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-top: 1px solid rgb(var(--canvas-border)); }
+.values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 20px; }
+.value h3 { display: flex; gap: 8px; align-items: center; }
+.value h3 svg { color: var(--ok); flex: none; }
+.value p { color: rgb(var(--canvas-fg-2)); font-size: 13.5px; }
+.callout {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center;
+  padding: 16px 18px; border: 1px solid var(--accent-line); background: var(--accent-tint); border-radius: 8px;
+}
+.callout .big { font: 700 30px/1 var(--font-mono); color: var(--accent-ink); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.callout p { color: rgb(var(--canvas-fg-2)); }
+.callout b { color: rgb(var(--canvas-fg-1)); font-weight: 600; }
+
+/* limits (AlertStrip-style) */
+.limits { border: 1px solid var(--warn-line); background: var(--warn-tint); border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.limits .eyebrow { color: var(--warn); }
+.limits ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: rgb(var(--canvas-fg-2)); font-size: 13px; }
+
+/* connects-to */
+.links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.xlink {
+  display: flex; flex-direction: column; gap: 4px; padding: 11px 14px; border: 1px solid rgb(var(--canvas-border)); border-radius: 8px;
+  text-decoration: none; background: rgb(var(--canvas-card)); transition: border-color 120ms ease;
+}
+.xlink:hover { border-color: var(--accent-line); }
+.xlink .to { font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent-ink); }
+.xlink b { font-weight: 600; font-size: 13.5px; }
+.xlink span { color: rgb(var(--canvas-fg-2)); font-size: 12.5px; }
+
+/* tables */
+.table-wrap { overflow-x: auto; border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; background: rgb(var(--canvas-card)); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th {
+  text-align: left; font: 500 10.5px/1.2 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase;
+  color: rgb(var(--canvas-fg-3)); background: rgb(var(--canvas-bg-2)); padding: 9px 14px; border-bottom: 1px solid rgb(var(--canvas-border));
+}
+td { padding: 9px 14px; border-top: 1px solid rgb(var(--canvas-border)); vertical-align: top; color: rgb(var(--canvas-fg-2)); }
+tr:first-child td { border-top: 0; }
+td:first-child { color: rgb(var(--canvas-fg-1)); white-space: nowrap; }
+td code { font-size: 12px; color: rgb(var(--canvas-fg-1)); }
+
+/* hierarchy tree */
+.tree { list-style: none; margin: 0; padding: 0; font: 500 12.5px/1 var(--font-mono); }
+.tree li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px dashed rgb(var(--canvas-border)); }
+.tree li:first-child { border-top: 0; }
+.tree .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px 4px 0; border: 1px solid rgb(var(--canvas-border-strong)); border-radius: 4px; background: rgb(var(--canvas-card)); overflow: hidden; }
+.tree .pill::before { content: ""; width: 3px; align-self: stretch; margin: -4px 4px -4px 0; background: var(--c, var(--d-slate)); }
+.tree .kind { color: rgb(var(--canvas-fg-3)); font-size: 11px; }
+.tree .l1 { padding-left: 18px; } .tree .l2 { padding-left: 36px; } .tree .l3 { padding-left: 54px; }
+
+.divider { height: 1px; background: rgb(var(--canvas-border)); }
+.next { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.next a { font: 500 12.5px/1 var(--font-mono); color: rgb(var(--canvas-fg-2)); text-decoration: none; padding: 8px 10px; border: 1px solid rgb(var(--canvas-border)); border-radius: 6px; }
+.next a:hover { color: var(--accent-ink); border-color: var(--accent-line); }
+
+
+/* in the box */
+.box { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; background: rgb(var(--canvas-card)); }
+.box-item { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.box-item + .box-item { border-left: 1px dashed rgb(var(--canvas-border)); }
+.box-item p { font-size: 13px; color: rgb(var(--canvas-fg-2)); }
+.canvas a:not(.node):not(.area):not(.xlink):not(.tarea):not(.kg-link) { color: var(--accent-ink); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 2px; }
+.canvas a:not(.node):not(.area):not(.xlink):not(.tarea):not(.kg-link):hover { text-decoration-color: currentColor; }
+/* the idea table */
+table.idea td:first-child { font: 500 11.5px/1.4 var(--font-mono); color: rgb(var(--canvas-fg-3)); text-transform: uppercase; letter-spacing: 0.06em; }
+table.idea td:nth-child(3) { color: rgb(var(--canvas-fg-1)); }
+table.idea th:nth-child(3) { color: var(--accent-ink); }
+/* thread */
+.thread { display: flex; flex-direction: column; }
+.trow { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 10px 16px; border-top: 1px dashed rgb(var(--canvas-border)); }
+.trow:first-child { border-top: 0; }
+.trow.hl { background: var(--accent-tint); }
+.tkind { font: 500 10.5px/1.6 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: rgb(var(--canvas-fg-3)); }
+.tbody { display: block; min-width: 0; font-size: 13.5px; font-weight: 500; line-height: 1.5; }
+.tbody > code { font-size: 12.5px; overflow-wrap: anywhere; }
+.tbody > span:not(.chip) { display: block; margin-top: 3px; font-weight: 400; color: rgb(var(--canvas-fg-2)); font-size: 13px; }
+.tbody > .chip { margin-left: 4px; vertical-align: 1px; }
+.tarea { font: 500 11px/1.6 var(--font-mono); color: rgb(var(--canvas-fg-3)); text-decoration: none; white-space: nowrap; }
+.tarea:hover { color: var(--accent-ink); }
+.ask { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid rgb(var(--canvas-border)); border-radius: 8px; background: rgb(var(--canvas-bg-2)); }
+.ask p { color: rgb(var(--canvas-fg-2)); font-size: 13px; }
+.ask .via { margin-top: auto; font: 500 11px/1.4 var(--font-mono); color: var(--accent-ink); }
+/* checks and status lists */
+.checks, .slist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 13px; color: rgb(var(--canvas-fg-2)); }
+.checks li, .slist li { position: relative; padding-left: 16px; }
+.checks li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 7px; height: 4px; border-left: 1.5px solid var(--ok); border-bottom: 1.5px solid var(--ok); transform: rotate(-45deg); }
+.slist li::before { content: ""; position: absolute; left: 3px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: rgb(var(--canvas-fg-3)); }
+.rung h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rung .do .term { margin-top: 4px; }
+.rung .do .term pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .box { grid-template-columns: repeat(2, minmax(0, 1fr)); } .box-item:nth-child(3) { border-left: 0; } .box-item:nth-child(n+3) { border-top: 1px dashed rgb(var(--canvas-border)); } }
+@media (max-width: 820px) { .trow { grid-template-columns: minmax(0, 1fr) auto; } .tkind { grid-column: 1 / -1; } }
+@media (max-width: 560px) { .box { grid-template-columns: minmax(0, 1fr); } .box-item + .box-item { border-left: 0; border-top: 1px dashed rgb(var(--canvas-border)); } }
+
+/* ---------- this page ---------- */
+[data-section] { scroll-margin-top: 64px; }
+.page > .section, .page > .page-head { scroll-margin-top: 64px; }
+.evts { display: flex; flex-direction: column; }
+.evt { display: grid; grid-template-columns: 22px 92px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 14px; border-top: 1px dashed rgb(var(--canvas-border)); }
+.evt:first-child { border-top: 0; }
+.evt.hl { background: var(--accent-tint); }
+.evt .seq { font: 600 12px/22px var(--font-mono); color: rgb(var(--canvas-fg-3)); text-align: right; }
+.evt .chip { justify-content: center; }
+.evt code { background: none; border: 0; font-size: 12px; line-height: 1.55; color: rgb(var(--canvas-fg-1)); overflow-wrap: anywhere; padding-top: 2px; }
+.grid-2 > .term pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+table td code { overflow-wrap: anywhere; }
+table.wide { min-width: 820px; }
+table.wide td code { overflow-wrap: normal; }
+td:first-child code { white-space: nowrap; }
+@media (max-width: 560px) {
+  .evt { grid-template-columns: 22px minmax(0, 1fr); }
+  .evt code { grid-column: 2; }
+  .table-wrap td:first-child { white-space: normal; }
+}
+/* ---------- responsive ---------- */
+@media (max-width: 1000px) {
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .door { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .door-col:nth-child(3) { border-left: 0; border-top: 1px dashed rgb(var(--canvas-border-strong)); }
+  .door-col:nth-child(3)::before { display: none; }
+  .door-col:nth-child(4) { border-top: 1px dashed rgb(var(--canvas-border-strong)); }
+  .values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar {
+    position: static; height: auto; flex-direction: row; align-items: center; gap: 12px;
+    padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+    border-right: 0; border-bottom: 1px solid rgb(var(--shell-border)); overflow-x: auto;
+  }
+  .brand-sub, .sidebar-foot, .nav-label, .nav .count { display: none; }
+  .brand-name { display: none; }
+  .nav { flex-direction: row; gap: 2px; }
+  .nav-group { flex-direction: row; gap: 2px; }
+  .nav a[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: -1px; width: auto; height: 2px; }
+  .topbar { position: static; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .canvas { margin-top: 0; }
+  .canvas-inner { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 32px; }
+  .statusbar { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .grid-2, .grid-3, .links { grid-template-columns: minmax(0, 1fr); }
+  .hero h1 { font-size: 28px; }
+}
+@media (max-width: 560px) {
+  .grid-4, .door, .values { grid-template-columns: minmax(0, 1fr); }
+  .door-col + .door-col { border-left: 0; border-top: 1px dashed rgb(var(--canvas-border-strong)); }
+  .door-col + .door-col::before { left: 50%; top: -6px; margin: 0 0 0 -5px; transform: rotate(135deg); display: block; }
+  .rung { grid-template-columns: 44px minmax(0, 1fr); }
+  .rung .get { grid-column: 2; border-left: 0; border-top: 1px dashed rgb(var(--canvas-border)); }
+  .rung .n { grid-row: span 2; }
+  .callout { grid-template-columns: minmax(0, 1fr); }
+  .flow .link { width: 16px; }
+  .topbar-chips .shell-chip { display: none; }
+}
+</style>
+</head>
+<body>
+<script>
+/* Heimdall's dark canvas is body.dark-canvas. Follow the host's data-theme when it sets one,
+   otherwise the reader's color scheme. */
+(function () {
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  function apply() {
+    var t = document.documentElement.getAttribute('data-theme');
+    document.body.classList.toggle('dark-canvas', t ? t === 'dark' : mq.matches);
+  }
+  apply();
+  mq.addEventListener('change', apply);
+  new MutationObserver(apply).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+})();
+</script>
+
+<div class="app">
+  <aside class="sidebar" aria-label="Guide navigation">
+    <a class="brand" href="#top">
+      <img class="brand-mark" src="favicon.svg" alt="" width="30" height="30">
+      <span><span class="brand-name">code-wrapper</span><br><span class="brand-sub">Field guide</span></span>
+    </a>
+    <nav class="nav">
+      <div class="nav-group">
+        <div class="nav-label">Overview</div>
+        <a href="#top" data-nav="top"><i data-icon="compass"></i>What it is</a>
+        <a href="#idea" data-nav="idea"><i data-icon="target"></i>The idea</a>
+        <a href="#example" data-nav="example"><i data-icon="workflow"></i>One turn, traced</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">Use it</div>
+        <a href="#backends" data-nav="backends"><i data-icon="layers"></i>The four CLIs</a>
+        <a href="#start" data-nav="start"><i data-icon="terminal"></i>Get started</a>
+        <a href="#events" data-nav="events"><i data-icon="list"></i>The event stream</a>
+        <a href="#ships" data-nav="ships"><i data-icon="box"></i>What ships</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">Status</div>
+        <a href="#value" data-nav="value"><i data-icon="check"></i>Value</a>
+        <a href="#status" data-nav="status"><i data-icon="history"></i>Where it stands</a>
+      </div>
+    </nav>
+    <div class="sidebar-foot">
+      <strong>Written against main</strong> on 2026-12-10.<br><a href="https://github.com/tinkermonkey/code-wrapper" target="_blank" rel="noopener">tinkermonkey/code-wrapper</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumbs"><span>guide</span><span>/</span><b id="crumb">what it is</b></div>
+      <div class="topbar-chips">
+        <span class="shell-chip">node &gt;= 20</span>
+        <span class="shell-chip">MIT</span>
+        <span class="env-pill">v0.1.0</span>
+      </div>
+    </header>
+
+    <main class="canvas">
+      <div class="canvas-inner">
+<div class="page">
+
+<!-- =================================================================== HERO -->
+<section class="page-head hero" id="top" data-section="top">
+  <div class="eyebrow"><span class="tag">Field guide · December 2026</span><span>Overview &amp; getting started</span></div>
+  <h1>One typed event stream from four coding-agent CLIs.</h1>
+  <p class="lede">code-wrapper is a small Node.js module for apps that run an AI coding agent's command-line tool as a subprocess: Claude Code, the GitHub Copilot CLI, the Gemini CLI or Cursor's agent. It starts the CLI and hands it the prompt, turns each CLI's own output format into one typed stream of events, enforces idle and wall-clock timeouts, and keeps each conversation's session id so the next turn resumes it. Where the event goes next (a WebSocket, a queue, a log) stays your app's choice.</p>
+</section>
+
+<div class="box">
+  <div class="box-item"><span class="eyebrow">The library</span><p><code class="inline">@tinkermonkey/code-wrapper</code>: <code class="inline">CliProcess</code>, <code class="inline">SessionManager</code>, <code class="inline">runWithRecovery</code> and the event types, from <a href="https://github.com/tinkermonkey/code-wrapper/tree/main/src" target="_blank" rel="noopener">src/</a>.</p></div>
+  <div class="box-item"><span class="eyebrow">The exec binary</span><p><a href="https://github.com/tinkermonkey/code-wrapper/blob/main/EXEC_BINARY.md" target="_blank" rel="noopener"><code class="inline">code-wrapper</code></a>: the same library compiled with Bun, printing the stream as NDJSON for callers in any language.</p></div>
+  <div class="box-item"><span class="eyebrow">The Python client</span><p><a href="https://github.com/tinkermonkey/code-wrapper/tree/main/py-code-wrapper" target="_blank" rel="noopener">py-code-wrapper</a>: an async generator over the binary's output, with Pydantic models for each event.</p></div>
+  <div class="box-item"><span class="eyebrow">The contract</span><p><a href="https://github.com/tinkermonkey/code-wrapper/blob/main/schemas/claude-event.v1.schema.json" target="_blank" rel="noopener">claude-event.v1.schema.json</a>, plus Docker and Ansible <a href="https://github.com/tinkermonkey/code-wrapper/tree/main/examples" target="_blank" rel="noopener">examples</a> for shipping the binary.</p></div>
+</div>
+
+<div class="grid-4">
+  <div class="stat" style="--bar: var(--d-amber)"><span class="label">CLIs wrapped</span><span class="num">4</span><span class="note">claude, copilot, gemini, Cursor's agent</span></div>
+  <div class="stat" style="--bar: var(--d-indigo)"><span class="label">Event types</span><span class="num">10</span><span class="note">Each with a monotonic <code class="inline">seq</code></span></div>
+  <div class="stat" style="--bar: var(--d-rose)"><span class="label">Error codes</span><span class="num">13</span><span class="note">Timeouts, stale sessions, rate limits and more</span></div>
+  <div class="stat" style="--bar: var(--d-emerald)"><span class="label">Binary targets</span><span class="num">4</span><span class="note">Linux and macOS, x64 and arm64</span></div>
+</div>
+
+<!-- =================================================================== IDEA -->
+<section class="section" id="idea" data-section="idea">
+  <div class="section-head">
+    <div class="eyebrow">The idea</div>
+    <h2>Wrap the CLI once, so each app doesn't have to</h2>
+    <p>Each coding-agent CLI can run headless and stream what it does: Claude Code and the Gemini CLI as stream-json, Cursor's agent as its own stream-json, the Copilot CLI as JSON-RPC over the <a href="https://agentclientprotocol.com/" target="_blank" rel="noopener">Agent Client Protocol</a>. Every app that drives one ends up writing the same code: build the flags, deliver the prompt, read lines, map them to something typed, notice a hung process, kill it cleanly, and remember which session to resume. code-wrapper is that code, written once and tested against each format.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="idea">
+      <thead><tr><th></th><th>Driving a CLI by hand</th><th>Through code-wrapper</th></tr></thead>
+      <tbody>
+        <tr><td>Launch</td><td>Flags and prompt delivery worked out per CLI</td><td><code>new CliProcess('claude')</code> and one <code>ProcessOptions</code> object for all four</td></tr>
+        <tr><td>Output</td><td>A different line format per CLI, parsed ad hoc</td><td>One <code>ClaudeEvent</code> union; unknown lines arrive as <code>raw</code> events, never dropped</td></tr>
+        <tr><td>Ordering</td><td>Whatever order you happened to read in</td><td>A monotonic <code>seq</code> on every event, safe for replay and deduplication</td></tr>
+        <tr><td>Hangs</td><td>Found when a user complains</td><td>Idle and wall-clock timeouts, SIGTERM then SIGKILL, a <code>progress</code> heartbeat every 5 s</td></tr>
+        <tr><td>Sessions</td><td>An id kept somewhere, first-turn and resume flags remembered</td><td><code>SessionManager</code> keyed by your own id, persisted atomically to JSON</td></tr>
+        <tr><td>Failures</td><td>Exit codes and stderr text</td><td>Typed <code>error</code> events: <code>stale_session</code>, <code>rate_limit</code>, <code>idle_timeout</code>, ...</td></tr>
+        <tr><td>Other languages</td><td>Re-implement all of the above</td><td>Spawn the compiled binary and read NDJSON, or use the Python client</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">The design is described in <a href="https://github.com/tinkermonkey/code-wrapper/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md</a>. The module deliberately owns only the subprocess, the events and the session ids: HTTP servers, queues, telemetry and retry policy stay in the app that uses it.</p>
+</section>
+
+<!-- =================================================================== EXAMPLE -->
+<section class="section" id="example" data-section="example">
+  <div class="section-head">
+    <div class="eyebrow">A worked example</div>
+    <h2>One turn through the wrapper, then the next</h2>
+    <p>Two turns of one conversation with the <code class="inline">claude</code> backend, keyed by an app's own thread id <code class="inline">thread-42</code>. The output below is real: it was produced by running the library against the stand-in <code class="inline">claude</code> that the test suite uses (<a href="https://github.com/tinkermonkey/code-wrapper/blob/main/src/__tests__/fixtures/fake-claude.mjs" target="_blank" rel="noopener">fake-claude.mjs</a>, its <code class="inline">golden-path</code> and <code class="inline">session-resume</code> scenarios). So the session id, model name and token counts are the fixture's values, not a live model's. Timestamps are left out.</p>
+  </div>
+
+  <div class="grid-2">
+    <div class="term">
+      <div class="term-head">app.ts<span class="right"><button class="copy" type="button">Copy</button></span></div>
+<pre><span class="t">import</span> { CliProcess, SessionManager } <span class="t">from</span> <span class="s">'@tinkermonkey/code-wrapper'</span>;
+
+<span class="t">const</span> proc = <span class="t">new</span> CliProcess(<span class="s">'claude'</span>);
+<span class="t">const</span> sessions = <span class="t">new</span> SessionManager({ persistPath: <span class="s">'./sessions.json'</span> });
+
+<span class="t">const</span> s = sessions.resumeSession(<span class="s">'thread-42'</span>)
+       ?? sessions.newSession(<span class="s">'thread-42'</span>);
+
+<span class="t">for await</span> (<span class="t">const</span> ev <span class="t">of</span> proc.run({
+  cwd: <span class="s">'/path/to/project'</span>,
+  prompt,
+  sessionId: s.cliSessionId,   <span class="c">// undefined on the first turn</span>
+  isFirstMessage: s.isFirst,
+})) {
+  <span class="t">if</span> (ev.type === <span class="s">'text'</span>) process.stdout.write(ev.text);
+  <span class="t">if</span> (ev.type === <span class="s">'done'</span>) sessions.recordCliSessionId(<span class="s">'thread-42'</span>, ev.sessionId);
+  <span class="t">if</span> (ev.type === <span class="s">'error'</span> &amp;&amp; ev.code === <span class="s">'stale_session'</span>) sessions.clearSession(<span class="s">'thread-42'</span>);
+}</pre>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="eyebrow">Turn 1 · claude --print --verbose --output-format stream-json</span><span class="right chip accent">example</span></div>
+      <div class="evts">
+        <div class="evt"><span class="seq">0</span><span class="chip">progress</span><code>elapsed: 0</code></div>
+        <div class="evt"><span class="seq">1</span><span class="chip ok">ready</span><code>sessionId: "sess-abc123", model: "claude-sonnet-4-6", tools: ["Read", "Write"]</code></div>
+        <div class="evt"><span class="seq">2</span><span class="chip">text</span><code>text: "Hello from the agent!"</code></div>
+        <div class="evt"><span class="seq">3</span><span class="chip">tool_use</span><code>id: "tu-1", name: "Read", input: { path: "/test/file" }</code></div>
+        <div class="evt"><span class="seq">4</span><span class="chip">tool_result</span><code>toolUseId: "tu-1", isError: false, output: "file contents here"</code></div>
+        <div class="evt hl"><span class="seq">5</span><span class="chip accent">done</span><code>sessionId: "sess-abc123", usage: { inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 10, cacheCreationInputTokens: 5 }</code></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><span class="eyebrow">thread-42 · what happens between the turns</span></div>
+    <div class="thread">
+      <div class="trow"><span class="tkind">before turn 1</span><div class="tbody"><code>newSession('thread-42')</code><span>No CLI session yet: <code class="inline">isFirst: true</code> and no <code class="inline">cliSessionId</code>, so no session flag is passed and the CLI picks one.</span></div><span class="tarea">SessionManager</span></div>
+      <div class="trow"><span class="tkind">during</span><div class="tbody">The six events above<span>A heartbeat at spawn, then the CLI's <code class="inline">system/init</code>, assistant blocks, tool result and <code class="inline">result</code> lines, each mapped to its typed event with the next <code class="inline">seq</code>.</span></div><span class="tarea">CliProcess</span></div>
+      <div class="trow hl"><span class="tkind">after turn 1</span><div class="tbody"><code>recordCliSessionId('thread-42', 'sess-abc123')</code><span>The session now holds <code class="inline">cliSessionId: "sess-abc123"</code> and <code class="inline">isFirst: false</code>, written to <code class="inline">sessions.json</code> through a temp file and rename.</span></div><span class="tarea">SessionManager</span></div>
+      <div class="trow"><span class="tkind">turn 2</span><div class="tbody"><code>claude --print --verbose --output-format stream-json --resume sess-abc123</code><span>The same loop, unchanged. It yields <code class="inline">progress</code> (seq 0), <code class="inline">ready</code> (seq 1, the same session id) and <code class="inline">done</code> (seq 2, 10 tokens in, 5 out).</span></div><span class="tarea">CliProcess</span></div>
+      <div class="trow"><span class="tkind">if it's gone</span><div class="tbody"><code>error { code: "stale_session" }</code><span>When the CLI no longer knows the id, the app clears the key and starts fresh, or lets <code class="inline">runWithRecovery</code> do that and retry once.</span></div><span class="tarea">runWithRecovery</span></div>
+    </div>
+  </div>
+
+  <div class="grid-3">
+    <div class="ask"><span class="eyebrow">Your app can answer</span><h3>Which conversation do I resume?</h3><p>The one stored under the app's own key. <code class="inline">sessions.json</code> maps <code class="inline">thread-42</code> to <code class="inline">sess-abc123</code>.</p><span class="via">resumeSession · listSessions</span></div>
+    <div class="ask"><span class="eyebrow">Your app can answer</span><h3>What did the turn use?</h3><p>100 input and 50 output tokens, 10 read from cache, all on the <code class="inline">done</code> event. Claude also reports cost and duration there.</p><span class="via">DoneEvent.usage</span></div>
+    <div class="ask"><span class="eyebrow">Your app can answer</span><h3>Did a client miss anything?</h3><p>Compare the last <code class="inline">seq</code> it saw with the stream's. Events the wrapper can't map still arrive, as <code class="inline">raw</code>.</p><span class="via">BaseEvent.seq · RawEvent</span></div>
+  </div>
+</section>
+
+<!-- =================================================================== BACKENDS -->
+<section class="section" id="backends" data-section="backends">
+  <div class="section-head">
+    <div class="eyebrow">Foundations</div>
+    <h2>The four CLIs it wraps, and what each supports</h2>
+    <p>code-wrapper adds no agent of its own. Each backend is someone else's CLI, run in its headless streaming mode, and the wrapper's job is to drive it the same way and read it into the same events. Choose one with <code class="inline">new CliProcess(backend)</code>. The flags below are the ones <a href="https://github.com/tinkermonkey/code-wrapper/blob/main/src/process/CliProcess.ts" target="_blank" rel="noopener">CliProcess.ts</a> builds.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="wide">
+      <thead><tr><th>Backend</th><th>Claude Code</th><th>GitHub Copilot CLI</th><th>Gemini CLI</th><th>Cursor CLI</th></tr></thead>
+      <tbody>
+        <tr><td><code>CliBackend</code></td><td><code>'claude'</code></td><td><code>'copilot'</code></td><td><code>'gemini'</code></td><td><code>'cursor'</code></td></tr>
+        <tr><td>Binary</td><td><code>claude</code></td><td><code>copilot</code></td><td><code>gemini</code></td><td><code>agent</code></td></tr>
+        <tr><td>Stream format</td><td><code>--output-format stream-json</code></td><td>ACP JSON-RPC, <code>--acp --stdio</code></td><td><code>--output-format stream-json</code></td><td><code>--output-format stream-json --stream-partial-output</code></td></tr>
+        <tr><td>Prompt</td><td>stdin</td><td><code>session/prompt</code> message on stdin</td><td>stdin</td><td><code>-p</code> argument, up to 32 KB</td></tr>
+        <tr><td><code>skipPermissions</code></td><td><code>--permission-mode bypassPermissions</code></td><td><code>--allow-all-tools</code></td><td><code>--dangerously-skip-permissions</code></td><td><code>--force</code></td></tr>
+        <tr><td>Resume</td><td><code>--session-id</code> first, then <code>--resume</code></td><td><code>--resume=&lt;id&gt;</code>; the CLI returns a new id</td><td><code>--conversation &lt;id&gt;</code></td><td><code>--resume &lt;id&gt;</code></td></tr>
+        <tr><td><code>mcpConfigPath</code></td><td><code>--mcp-config</code></td><td>not passed</td><td>not passed</td><td>not passed</td></tr>
+        <tr><td><code>thinking</code> events</td><td>yes</td><td>no</td><td>no</td><td>no</td></tr>
+        <tr><td>Token usage on <code>done</code></td><td>yes, with cache and cost</td><td>no (ACP doesn't report it)</td><td>yes</td><td>no; durations only</td></tr>
+        <tr><td>Live tests</td><td>yes</td><td>yes</td><td>fixture only</td><td>fixture only</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">Credit where it's due: <a href="https://code.claude.com/docs/en/cli-reference" target="_blank" rel="noopener">Claude Code</a> and its stream-json output, the <a href="https://github.com/github/copilot-cli" target="_blank" rel="noopener">GitHub Copilot CLI</a> and the <a href="https://agentclientprotocol.com/" target="_blank" rel="noopener">Agent Client Protocol</a> it speaks, Google's <a href="https://github.com/google-gemini/gemini-cli" target="_blank" rel="noopener">Gemini CLI</a>, and <a href="https://cursor.com/cli" target="_blank" rel="noopener">Cursor's CLI</a>. The compiled binary is built with <a href="https://bun.sh/docs/bundler/executables" target="_blank" rel="noopener">Bun's single-file executables</a>. If you only need Claude from Python, Anthropic's <a href="https://github.com/anthropics/claude-agent-sdk-python" target="_blank" rel="noopener">Claude Agent SDK</a> may be the simpler choice.</p>
+</section>
+
+<!-- =================================================================== START -->
+<section class="section" id="start" data-section="start">
+  <div class="section-head">
+    <div class="eyebrow">The path</div>
+    <h2>Get started</h2>
+    <p>You start with an app that needs to run a coding agent, and at least one of the four CLIs installed and signed in. Each step works on its own; stop wherever your app's needs stop.</p>
+  </div>
+  <div class="ladder">
+    <div class="rung">
+      <div class="n">01</div>
+      <div class="do">
+        <h3>Install from GitHub</h3>
+        <p class="muted">The package isn't on npm yet. Installing from the repo builds it on install. Node 20 or later.</p>
+        <div class="term"><div class="term-head">shell<span class="right"><button class="copy" type="button">Copy</button></span></div><pre>npm install github:tinkermonkey/code-wrapper</pre></div>
+      </div>
+      <div class="get"><span class="eyebrow">Unlocks</span><p class="muted">The three import paths, <code class="inline">/process</code>, <code class="inline">/events</code> and <code class="inline">/sessions</code>, with their TypeScript types.</p></div>
+    </div>
+    <div class="rung value">
+      <div class="n">02<span>FIRST VALUE</span></div>
+      <div class="do">
+        <h3>Run one turn <span class="chip accent">first value</span></h3>
+        <p class="muted">Loop over <code class="inline">proc.run()</code> and switch on <code class="inline">event.type</code>, as in the example above. Pass an <code class="inline">AbortSignal</code> to cancel.</p>
+        <div class="term"><div class="term-head">ts<span class="right"><button class="copy" type="button">Copy</button></span></div><pre>for await (const ev of new CliProcess('claude').run({ cwd, prompt, idleTimeout: 300 })) console.log(ev.seq, ev.type);</pre></div>
+      </div>
+      <div class="get"><span class="eyebrow">Unlocks</span><p class="muted">Typed text, tool calls and results as they happen, with a heartbeat, and a typed error instead of a hung process.</p></div>
+    </div>
+    <div class="rung">
+      <div class="n">03</div>
+      <div class="do">
+        <h3>Keep conversations going</h3>
+        <p class="muted">Create a <code class="inline">SessionManager</code> with a <code class="inline">persistPath</code>, and record the <code class="inline">done</code> event's session id after each turn. A <code class="inline">namespace</code> keeps tenants apart.</p>
+        <div class="term"><div class="term-head">ts<span class="right"><button class="copy" type="button">Copy</button></span></div><pre>const sessions = new SessionManager({ persistPath: './sessions.json', namespace: 'tenant-a' });</pre></div>
+      </div>
+      <div class="get"><span class="eyebrow">Unlocks</span><p class="muted">Multi-turn conversations per user, thread or call, surviving a restart of your app.</p></div>
+    </div>
+    <div class="rung value">
+      <div class="n">04<span>COMPOUNDS</span></div>
+      <div class="do">
+        <h3>Recover stale sessions <span class="chip ok">compounds</span></h3>
+        <p class="muted">Wrap the run in <code class="inline">runWithRecovery</code>. On <code class="inline">stale_session</code> it clears the key and retries once as a fresh conversation.</p>
+        <div class="term"><div class="term-head">ts<span class="right"><button class="copy" type="button">Copy</button></span></div><pre>for await (const ev of runWithRecovery(proc, sessions, 'thread-42', opts)) { /* same switch */ }</pre></div>
+      </div>
+      <div class="get"><span class="eyebrow">Unlocks</span><p class="muted">Long-lived keys that keep working after the CLI forgets a session, with the same loop on every backend.</p></div>
+    </div>
+    <div class="rung">
+      <div class="n">05</div>
+      <div class="do">
+        <h3>Call it from another language</h3>
+        <p class="muted">Build the binary with <a href="https://bun.sh" target="_blank" rel="noopener">Bun</a>, then spawn it and read one JSON event per line. Each line carries <code class="inline">v: 1</code>. Sessions persist under <code class="inline">--session-dir</code>.</p>
+        <div class="term"><div class="term-head">shell<span class="right"><button class="copy" type="button">Copy</button></span></div><pre>bun build --compile src/cli/exec.ts --outfile dist/code-wrapper
+echo "Summarize the README" | dist/code-wrapper --backend claude --cwd . --session-dir ./sessions</pre></div>
+      </div>
+      <div class="get"><span class="eyebrow">Unlocks</span><p class="muted">The same events in Python, Go or a shell script. From Python, <code class="inline">py-code-wrapper</code> wraps this as <code class="inline">async for event in CodeWrapper().run(options)</code>.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== EVENTS -->
+<section class="section" id="events" data-section="events">
+  <div class="section-head">
+    <div class="eyebrow">The signature capability</div>
+    <h2>The event stream</h2>
+    <p>Every event carries <code class="inline">seq</code> (monotonic within a run) and <code class="inline">timestamp</code>. The binary adds <code class="inline">v</code>, the wire version. Nothing from the CLI is discarded: a line the parser doesn't recognize becomes a <code class="inline">raw</code> event with the original JSON in <code class="inline">data</code>. Types are in <a href="https://github.com/tinkermonkey/code-wrapper/blob/main/src/events/types.ts" target="_blank" rel="noopener">src/events/types.ts</a>.</p>
+  </div>
+  <div class="grid-2">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Event</th><th>Carries</th></tr></thead>
+        <tbody>
+          <tr><td><code>progress</code></td><td><code>elapsed</code>: at spawn, then every 5 s</td></tr>
+          <tr><td><code>ready</code></td><td><code>sessionId</code>, <code>model</code>, <code>tools</code>, before any output</td></tr>
+          <tr><td><code>text</code></td><td><code>text</code>: assistant output</td></tr>
+          <tr><td><code>thinking</code></td><td><code>thinking</code>: extended thinking (Claude)</td></tr>
+          <tr><td><code>tool_use</code></td><td><code>id</code>, <code>name</code>, <code>input</code></td></tr>
+          <tr><td><code>tool_result</code></td><td><code>toolUseId</code>, <code>isError</code>, <code>output</code></td></tr>
+          <tr><td><code>retry</code></td><td><code>attempt</code>, <code>delayMs</code>, <code>error</code>: the CLI retrying its API call</td></tr>
+          <tr><td><code>done</code></td><td><code>sessionId</code>, <code>usage</code>; Claude adds <code>resultText</code>, <code>totalCostUsd</code>, <code>durationMs</code>, <code>numTurns</code></td></tr>
+          <tr><td><code>error</code></td><td><code>code</code>, <code>detail</code>, <code>exitCode</code></td></tr>
+          <tr><td><code>raw</code></td><td><code>rawType</code>, <code>rawSubtype</code>, <code>data</code>: anything unmapped</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Error code</th><th>When</th></tr></thead>
+        <tbody>
+          <tr><td><code>idle_timeout</code></td><td>No stdout for <code>idleTimeout</code> seconds (default 300)</td></tr>
+          <tr><td><code>max_timeout</code></td><td>Run passed <code>maxTimeout</code> (default 3600)</td></tr>
+          <tr><td><code>nonzero_exit</code></td><td>The CLI exited non-zero</td></tr>
+          <tr><td><code>rate_limit</code></td><td>The CLI hit its API rate limit</td></tr>
+          <tr><td><code>stale_session</code></td><td>The CLI doesn't know the session id</td></tr>
+          <tr><td><code>spawn_error</code></td><td>The binary couldn't start (not on PATH, not executable)</td></tr>
+          <tr><td><code>parse_error</code></td><td>A line looked like JSON and wasn't</td></tr>
+          <tr><td><code>cli_error</code></td><td>An error reported inside the CLI's stream</td></tr>
+          <tr><td><code>aborted</code></td><td>Cancelled through the <code>AbortSignal</code></td></tr>
+          <tr><td><code>internal_error</code></td><td>An unexpected exception in the wrapper</td></tr>
+          <tr><td><code>wire_protocol_error</code></td><td>Binary only: it broke its own NDJSON contract</td></tr>
+          <tr><td><code>inspect_requires_session_dir</code></td><td>Binary only: <code>--inspect</code> without <code>--session-dir</code></td></tr>
+          <tr><td><code>session_not_found</code></td><td>Binary only: <code>--inspect</code> found no such session</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== SHIPS -->
+<section class="section" id="ships" data-section="ships">
+  <div class="section-head">
+    <div class="eyebrow">What ships</div>
+    <h2>Import paths, the binary and the Python client</h2>
+    <p>Everything below is in the repo today. The full option list and design notes are in <a href="https://github.com/tinkermonkey/code-wrapper/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md</a>, <a href="https://github.com/tinkermonkey/code-wrapper/blob/main/EXEC_BINARY.md" target="_blank" rel="noopener">EXEC_BINARY.md</a> and <a href="https://github.com/tinkermonkey/code-wrapper/blob/main/docs/DISTRIBUTION.md" target="_blank" rel="noopener">docs/DISTRIBUTION.md</a>.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="wide">
+      <thead><tr><th>Part</th><th>What's in it</th><th>What you get</th></tr></thead>
+      <tbody>
+        <tr><td><code>@tinkermonkey/code-wrapper/process</code></td><td><code>CliProcess</code> (<code>run</code>, <code>kill</code>, <code>isAvailable</code>), <code>runWithRecovery</code>, <code>ProcessOptions</code>, <code>CliBackend</code></td><td>Launch, prompt delivery, timeouts, abort and teardown</td></tr>
+        <tr><td><code>@tinkermonkey/code-wrapper/events</code></td><td><code>parseCliLine</code>, the Copilot, Gemini and Cursor parser factories, the <code>ClaudeEvent</code> union</td><td>Parsing on its own, for output you captured some other way</td></tr>
+        <tr><td><code>@tinkermonkey/code-wrapper/sessions</code></td><td><code>SessionManager</code>, <code>createSessionStore</code>, <code>ISessionStore</code>, <code>Session</code></td><td>Session ids by your own key, in memory or in a JSON file</td></tr>
+        <tr><td><code>code-wrapper</code> binary</td><td><code>src/cli/exec.ts</code>; flags <code>--backend</code>, <code>--cwd</code>, <code>--prompt</code>, <code>--session-id</code>, <code>--resume</code>, <code>--session-dir</code>, <code>--recover-stale-session</code>, <code>--inspect</code>, timeouts, <code>--agent</code>, <code>--mcp-config</code></td><td>NDJSON on stdout; exit 0 done, 1 error event, 2 fatal, 3 wire protocol</td></tr>
+        <tr><td><code>py-code-wrapper</code></td><td><code>CodeWrapper</code>, <code>ClientOptions</code>, <code>SessionTracker</code>, <code>resolve_binary</code>, Pydantic event models; Python 3.9+</td><td>The binary's stream as typed Python objects</td></tr>
+        <tr><td>Examples</td><td>Two Dockerfiles, a Compose file, an Ansible role and playbook</td><td>Patterns for putting the binary on hosts without Node</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- =================================================================== VALUE -->
+<section class="section" id="value" data-section="value">
+  <div class="section-head">
+    <div class="eyebrow">Value</div>
+    <h2>What it saves an app that runs coding agents</h2>
+  </div>
+  <div class="values">
+    <div class="value"><h3><i data-icon="check"></i>One loop, four CLIs</h3><p>Switching backends is a constructor argument, not a new integration.</p></div>
+    <div class="value"><h3><i data-icon="check"></i>Nothing lost</h3><p>Unknown CLI output arrives as <code class="inline">raw</code>, so a CLI upgrade shows up as data rather than silence.</p></div>
+    <div class="value"><h3><i data-icon="check"></i>No hung processes</h3><p>Idle and hard timeouts, SIGTERM then SIGKILL after 3 s, and abort from your own signal.</p></div>
+    <div class="value"><h3><i data-icon="check"></i>Resumable by default</h3><p>Session ids kept under your key, with first-turn and resume flags chosen for you.</p></div>
+    <div class="value"><h3><i data-icon="check"></i>Replayable</h3><p>A monotonic <code class="inline">seq</code> lets clients reconnect and catch up without duplicates.</p></div>
+    <div class="value"><h3><i data-icon="check"></i>Any language</h3><p>A versioned JSON Schema and an NDJSON binary for callers outside Node.</p></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><span class="eyebrow">You'll know it's working when</span></div>
+    <div class="panel-body">
+      <ul class="checks">
+        <li>Your app's agent code has one <code class="inline">switch (event.type)</code> and no per-CLI parsing.</li>
+        <li>A second turn picks up where the first left off, including after your app restarts.</li>
+        <li>A stuck CLI ends as an <code class="inline">idle_timeout</code> error in your logs, not a process you kill by hand.</li>
+        <li>Moving a feature from Claude to Copilot or Gemini changes one argument.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- =================================================================== STATUS -->
+<section class="section" id="status" data-section="status">
+  <div class="section-head">
+    <div class="eyebrow">Where it stands</div>
+    <h2>As of 2026-12-10 on main</h2>
+    <p>An early module: the library is tested and used from source, and nothing has been published to a registry yet.</p>
+  </div>
+  <div class="grid-3">
+    <div class="panel">
+      <div class="panel-head"><span class="eyebrow">Works today</span><span class="right chip ok">v0.1.0</span></div>
+      <div class="panel-body">
+        <ul class="checks">
+          <li>The library with all four backends, installed from GitHub</li>
+          <li>264 offline tests against stand-in CLIs, a live Claude suite in CI on each push to main, and end-to-end Claude and Copilot checks run by hand</li>
+          <li>The <code class="inline">code-wrapper</code> binary, built locally with Bun</li>
+          <li>py-code-wrapper, installed from source with a binary on PATH or in <code class="inline">CODE_WRAPPER_BINARY</code></li>
+          <li>The v1 event JSON Schema</li>
+        </ul>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="eyebrow">Known gaps</span><span class="right chip warn">today</span></div>
+      <div class="panel-body">
+        <ul class="slist">
+          <li>Not on npm; no tagged release yet, so no prebuilt binaries, and py-code-wrapper is not on PyPI</li>
+          <li>Gemini and Cursor are tested against fixtures only</li>
+          <li>Copilot and Cursor report no token usage</li>
+          <li>Cursor takes the prompt as an argument, so it is visible in process listings and capped at 32 KB</li>
+        </ul>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="eyebrow">Planned</span></div>
+      <div class="panel-body">
+        <ul class="slist">
+          <li>Publish to npm and cut the first release, which builds the binaries and the PyPI package (no issue yet)</li>
+          <li>A stateless <code class="inline">code-wrapper exec</code> contract for a Python consumer: <a href="https://github.com/tinkermonkey/code-wrapper/issues/79" target="_blank" rel="noopener">#79</a></li>
+          <li>Confirm <code class="inline">bypassPermissions</code> matches <code class="inline">--dangerously-skip-permissions</code> on a live run: <a href="https://github.com/tinkermonkey/code-wrapper/issues/31" target="_blank" rel="noopener">#31</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <span class="live"><span class="dot"></span>code-wrapper</span>
+      <span>4 backends</span><span>10 event types</span><span>NDJSON v1</span>
+      <span>MIT · <a href="https://github.com/tinkermonkey/code-wrapper" target="_blank" rel="noopener" style="color: inherit">source</a></span>
+    </footer>
+  </div>
+</div>
+
+<script>
+(function () {
+  var P = {
+    compass: '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z"/>',
+    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+    workflow: '<rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
+    layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+    list: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
+    box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'
+  };
+  document.querySelectorAll('i[data-icon]').forEach(function (el) {
+    el.outerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[el.dataset.icon] || '') + '</svg>';
+  });
+
+  // Copy buttons: copy the block's text, or select it when the clipboard isn't available.
+  document.querySelectorAll('.term .copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var pre = b.closest('.term').querySelector('pre');
+      var text = pre.innerText;
+      function select() { var r = document.createRange(); r.selectNodeContents(pre); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1200); }, select);
+      else select();
+    });
+  });
+
+  // Section nav: mark the section in view.
+  var links = {}, crumb = document.getElementById('crumb');
+  document.querySelectorAll('[data-nav]').forEach(function (a) { links[a.dataset.nav] = a; });
+  var sections = Array.prototype.slice.call(document.querySelectorAll('[data-section]'));
+  function mark() {
+    var cur = sections[0];
+    sections.forEach(function (s) { if (s.getBoundingClientRect().top < 120) cur = s; });
+    if ((window.innerHeight + window.scrollY) >= document.body.scrollHeight - 4) cur = sections[sections.length - 1];
+    var id = cur.dataset.section;
+    Object.keys(links).forEach(function (k) {
+      if (k === id) links[k].setAttribute('aria-current', 'page'); else links[k].removeAttribute('aria-current');
+    });
+    crumb.textContent = links[id].textContent.toLowerCase();
+  }
+  window.addEventListener('scroll', mark, { passive: true });
+  mark();
+})();
+</script>
+</body>
+</html>
